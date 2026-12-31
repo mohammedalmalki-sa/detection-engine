@@ -1,0 +1,8 @@
+{"timestamp":1700000000,"source":"auth-lab","type":"login_failure","user":"analyst-demo","ip":"192.0.2.10","event_id":"fail-0"}
+{"timestamp":1700000001,"source":"auth-lab","type":"login_failure","user":"analyst-demo","ip":"192.0.2.10","event_id":"fail-1"}
+{"timestamp":1700000002,"source":"auth-lab","type":"login_failure","user":"analyst-demo","ip":"192.0.2.10","event_id":"fail-2"}
+{"timestamp":1700000003,"source":"auth-lab","type":"login_failure","user":"analyst-demo","ip":"192.0.2.10","event_id":"fail-3"}
+{"timestamp":1700000004,"source":"auth-lab","type":"login_failure","user":"analyst-demo","ip":"192.0.2.10","event_id":"fail-4"}
+{"timestamp":1700000010,"source":"auth-lab","type":"login_success","user":"analyst-demo","ip":"192.0.2.10","event_id":"success-1"}
+{"timestamp":1700000020,"source":"endpoint-lab","type":"file_modified","path":"config/example.txt","old_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","new_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+{"timestamp":1700000030,"source":"iam-lab","type":"privileged_role_granted","user":"demo-admin"}

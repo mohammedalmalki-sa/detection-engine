@@ -1,0 +1,13 @@
+name: Detection engine CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test
+      - run: cargo run -- ingest /tmp/detection.db fixtures/events.jsonl
+      - run: cargo run -- alerts /tmp/detection.db
