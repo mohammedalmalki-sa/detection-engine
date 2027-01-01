@@ -1,16 +1,16 @@
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, VecDeque};
 use std::error::Error;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 
+mod rules;
+use rules::detect;
+
 type AnyError = Box<dyn Error>;
 type Outcome<T> = Result<T, AnyError>;
-const WINDOW: i64 = 300;
-const THRESHOLD: usize = 5;
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_EVENTS: usize = 100_000;
 
@@ -122,52 +122,6 @@ fn alert(s: &Stored, rule: &str, severity: &str, evidence: String, mitre: Option
         evidence,
         mitre_candidate: mitre.map(str::to_owned),
     }
-}
-fn detect(events: &mut [Stored]) -> Vec<Alert> {
-    events.sort_by(|a, b| (a.event.timestamp, &a.id).cmp(&(b.event.timestamp, &b.id)));
-    let mut alerts = Vec::new();
-    let mut failures: HashMap<(String, String, String), VecDeque<i64>> = HashMap::new();
-    for s in events.iter() {
-        let e = &s.event;
-        match e.kind.as_str() {
-            "login_failure" | "login_success" => {
-                if let (Some(user), Some(ip)) = (&e.user, &e.ip) {
-                    let key = (e.source.clone(), user.clone(), ip.clone());
-                    let queue = failures.entry(key).or_default();
-                    while queue.front().is_some_and(|ts| e.timestamp.saturating_sub(*ts) > WINDOW) {
-                        queue.pop_front();
-                    }
-                    if e.kind == "login_failure" {
-                        queue.push_back(e.timestamp);
-                        if queue.len() == THRESHOLD {
-                            alerts.push(alert(s, "AUTH-001", "medium",
-                                format!("{THRESHOLD} failed logins in {WINDOW}s for {user} from {ip}"),
-                                Some("T1110")));
-                        }
-                    } else {
-                        if queue.len() >= THRESHOLD {
-                            alerts.push(alert(s, "AUTH-002", "high",
-                                format!("Successful login after {} failures for {user} from {ip}", queue.len()),
-                                Some("T1078")));
-                        }
-                        queue.clear();
-                    }
-                }
-            }
-            "file_modified" | "file_deleted" => alerts.push(alert(
-                s, "FIM-001", "medium",
-                format!("{}: {}", e.kind, e.path.as_deref().unwrap_or("unknown")),
-                None,
-            )),
-            "privileged_role_granted" => alerts.push(alert(
-                s, "IAM-001", "medium",
-                format!("Privileged role grant for {}", e.user.as_deref().unwrap_or("unknown")),
-                None,
-            )),
-            _ => {}
-        }
-    }
-    alerts
 }
 
 fn initialize(conn: &Connection) -> Outcome<()> {
@@ -311,6 +265,45 @@ mod tests {
         assert_eq!(ingest(&mut db, &[auth(6, "login_success", "alice")]).unwrap(), (1, 2));
         let count: i64 = db.query_row("SELECT COUNT(*) FROM alerts", [], |r| r.get(0)).unwrap();
         assert_eq!(count, 2);
+    }
+    #[test]
+    fn inclusive_window_boundary_and_success_reset() {
+        let mut events: Vec<_> = [0, 1, 2, 3, 300].into_iter()
+            .map(|t| auth(t, "login_failure", "alice")).collect();
+        events.push(auth(301, "login_success", "alice"));
+        events.push(auth(302, "login_success", "alice"));
+        // At t=301 the oldest failure has expired, so only AUTH-001 fires.
+        assert_eq!(detect(&mut events).iter().map(|a| a.rule.as_str()).collect::<Vec<_>>(),
+            vec!["AUTH-001"]);
+        let mut reset: Vec<_> = (1..=5).map(|t| auth(t, "login_failure", "alice")).collect();
+        reset.push(auth(6, "login_success", "alice"));
+        reset.push(auth(7, "login_success", "alice"));
+        assert_eq!(detect(&mut reset).iter().filter(|a| a.rule=="AUTH-002").count(), 1);
+    }
+    #[test]
+    fn canonical_ipv6_correlates_equivalent_addresses() {
+        let mut events: Vec<_> = (0..5).map(|t| parse_line(&serde_json::json!({
+            "timestamp": t, "source": "lab", "type": "login_failure",
+            "user": "alice", "ip": if t%2==0 {"2001:db8::1"} else {"2001:0db8:0:0:0:0:0:1"}
+        }).to_string()).unwrap()).collect();
+        assert_eq!(detect(&mut events).iter().filter(|a| a.rule=="AUTH-001").count(), 1);
+    }
+    #[test]
+    fn isolates_sources_and_addresses() {
+        let mut events: Vec<_> = (0..4).map(|t| auth(t, "login_failure", "alice")).collect();
+        for (source,ip) in [("other","192.0.2.5"),("lab","192.0.2.6")] {
+            events.push(parse_line(&serde_json::json!({
+                "timestamp": 5, "source": source, "type":"login_failure",
+                "user":"alice","ip":ip
+            }).to_string()).unwrap());
+        }
+        assert!(detect(&mut events).is_empty());
+    }
+    #[test]
+    fn benign_file_add_and_unknown_fields() {
+        let mut events = vec![parse_line(r#"{"timestamp":1,"source":"lab","type":"file_added","path":"test.txt"}"#).unwrap()];
+        assert!(detect(&mut events).is_empty());
+        assert!(parse_line(r#"{"timestamp":1,"source":"lab","type":"file_added","path":"test.txt","unexpected":true}"#).is_err());
     }
     #[test]
     fn file_and_role_signals() {
