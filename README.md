@@ -67,3 +67,13 @@ Run the endpoint integrity agent against an authorized demo directory. Redirect 
 ## Verification
 
 The automated tests cover ordered and out-of-order correlation, expired windows, user isolation, malformed input, persistence, duplicate ingestion and file/role signals. The CI definition runs tests and the sample workflow.
+
+## Rule validation and tuning
+
+Correlation logic is isolated in `src/rules.rs` so it can be reviewed without navigating database and ingestion code. Equivalent IPv6 addresses are normalized for correlation keys. The default rule window is inclusive at 300 seconds; a successful sign-in clears that key's failure history. The simple threshold emits an alert on reaching five failures, not continuously while above the threshold. This is not an enterprise detection pipeline.
+
+Run `cargo test` to reproduce the original and added checks for inclusive boundaries, success resets, equivalent IPv6 forms, source/IP isolation, benign file additions and unknown fields. The sample fixture represents synthetic events only; use the companion [lab notebook](https://github.com/mohammedalmalki-sa/my-journey-in-cs/tree/main/labs/cyber-defense) to summarize exported alerts and record hypotheses and false positives.
+
+**Practice task:** change a threshold in a local branch and evaluate a labeled benign and suspicious fixture; record expected versus observed alerts before proposing a change.
+
+Initial implementation and this refresh are AI-assisted. Independent student review and demonstration remain learning milestones.
